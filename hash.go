@@ -219,7 +219,7 @@ func (h *Hash[K, T]) cellsOf(box geom.Box[T]) (cellRange, bool) {
 func (h *Hash[K, T]) rangeOf(box geom.Box[T]) cellRange {
 	box = box.Canonical()
 
-	if isInteger[T]() {
+	if isInt[T]() {
 		size := int64(h.cellSize)
 
 		return cellRange{

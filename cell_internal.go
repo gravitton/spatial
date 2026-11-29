@@ -107,9 +107,9 @@ func tolerance[T geom.Number](magnitude float64) float64 {
 	}
 }
 
-// isInteger reports whether T is an integer type.
-func isInteger[T geom.Number]() bool {
-	return geom.Epsilon[T]() == 0
+// isInt reports whether T is an integer type.
+func isInt[T geom.Number]() bool {
+	return T(1)/T(2) == 0
 }
 
 // isFinite reports whether no coordinate of the box is NaN or infinite.

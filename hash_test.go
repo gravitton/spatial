@@ -1,4 +1,4 @@
-package spatial
+package spatial_test
 
 import (
 	"fmt"
@@ -10,6 +10,7 @@ import (
 
 	"github.com/gravitton/assert"
 	geom "github.com/gravitton/geometry"
+	. "github.com/gravitton/spatial"
 )
 
 func TestNewHash(t *testing.T) {
@@ -993,11 +994,16 @@ func castPoint[T geom.Number](point geom.Point[float64]) geom.Point[T] {
 
 // castCoordinate returns the coordinate cast into T as castBox does.
 func castCoordinate[T geom.Number](v float64) T {
-	if isInteger[T]() && !geom.IsFinite(v) {
+	if isInt[T]() && !geom.IsFinite(v) {
 		return 0
 	}
 
 	return geom.Cast[T](v)
+}
+
+// isInt reports whether T is an integer type.
+func isInt[T geom.Number]() bool {
+	return T(1)/T(2) == 0
 }
 
 // scanKeys returns the keys whose box passes the test.
