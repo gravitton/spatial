@@ -8,7 +8,8 @@
 // [Hash] is a uniform spatial hash: an unbounded plane of square cells, for keys of about the
 // same size. Pick a cell about the size of a typical key; a key much larger than a cell costs every
 // query a test, and a cell much larger than the keys makes a query test many keys it does not
-// touch. [Pair] is two keys whose boxes touch.
+// touch. [WrappedHash] is the same cells over a world whose opposite edges meet, answering the
+// pairs that touch across its edges. [Pair] is two keys whose boxes touch.
 //
 // # Rules
 //
@@ -31,4 +32,7 @@
 //
 //   - [NewHash] for a cell size that is not positive and finite: no cell can be drawn at it, and
 //     the panic value is an error that errors.Is matches to [ErrInvalidCellSize].
+//   - [NewWrappedHash] for that cell size too, and for a world without a positive and finite
+//     extent on each axis, which cannot wrap: the panic value is an error that errors.Is matches
+//     to [ErrInvalidWorld].
 package spatial

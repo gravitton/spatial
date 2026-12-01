@@ -36,6 +36,7 @@ Broad-phase spatial indexes: a spatial hash, its box, point and cast queries, an
 - **Generic** – any comparable key, any [`geometry`][link-geometry] number type for coordinates.
 - **Broad phase only** – an index answers which keys may touch a region; the shapes decide.
 - **Spatial hash** – `Hash`, a uniform grid of cells over an unbounded plane.
+- **Wrapped world** – `WrappedHash`, the same cells over a world whose opposite edges meet.
 
 The rules behind them are in the [package documentation][link-go-dev-reference].
 
@@ -136,6 +137,19 @@ for key := range index.QuerySegment(sight) { // line of sight, stopping at the f
 		break
 	}
 }
+```
+
+### Wrapped worlds
+
+A world whose opposite edges meet pairs a box past one edge with what lies beyond the edge across
+from it:
+
+```go
+world := geom.BoxFromSize(geom.Sz(1600.0, 900.0))
+index := spatial.NewWrappedHash[Entity](64.0, world)
+
+index.Set(ship, shapes[ship].Bounds()) // the box anywhere, wrapped into the world
+pairs = index.AppendPairs(pairs[:0])  // the ship at the right edge with a rock at the left one
 ```
 
 Full reference: [pkg.go.dev][link-go-dev-reference].

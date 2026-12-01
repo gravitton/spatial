@@ -8,6 +8,12 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
 
 ## [Unreleased](https://github.com/gravitton/spatial/compare/v0.1.3...main)
 
+### Added
+- `WrappedHash`, a hash over a world whose opposite edges meet, with `Set`, `Delete`, `Clear`, `Pairs` and `AppendPairs`, each pair that touches across the edges once
+
+### Changed
+- Require `geometry` v1.23.0
+
 ## [v0.1.3](https://github.com/gravitton/spatial/compare/v0.1.2...v0.1.3) (2026-11-27)
 
 ### Changed

@@ -432,13 +432,22 @@ func (h *Hash[K, T]) Pairs() []Pair[K] {
 
 // AppendPairs appends the pairs of Pairs to dst and returns the extended slice.
 func (h *Hash[K, T]) AppendPairs(dst []Pair[K]) []Pair[K] {
+	h.eachPair(func(a, b *slot[K, T]) {
+		dst = append(dst, Pair[K]{a.key, b.key})
+	})
+
+	return dst
+}
+
+// eachPair calls visit with the slots of every pair of keys whose boxes touch, each pair once.
+func (h *Hash[K, T]) eachPair(visit func(a, b *slot[K, T])) {
 	for _, filled := range h.buckets {
 		for n, i := range filled.slots {
 			a := &h.slots[i]
 			for _, j := range filled.slots[n+1:] {
 				b := &h.slots[j]
 				if a.firstIn(b.cells) == filled.cell && a.box.IntersectsBox(b.box) {
-					dst = append(dst, Pair[K]{a.key, b.key})
+					visit(a, b)
 				}
 			}
 		}
@@ -448,23 +457,21 @@ func (h *Hash[K, T]) AppendPairs(dst []Pair[K]) []Pair[K] {
 		a := &h.slots[i]
 		for _, j := range h.large[n+1:] {
 			if b := &h.slots[j]; a.box.IntersectsBox(b.box) {
-				dst = append(dst, Pair[K]{a.key, b.key})
+				visit(a, b)
 			}
 		}
 
 		if !isFinite(a.box) {
 			for j := range h.slots {
 				if b := &h.slots[j]; !b.large && a.box.IntersectsBox(b.box) {
-					dst = append(dst, Pair[K]{a.key, b.key})
+					visit(a, b)
 				}
 			}
 			continue
 		}
 
 		h.eachTouching(a.box, func(j int) {
-			dst = append(dst, Pair[K]{a.key, h.slots[j].key})
+			visit(a, &h.slots[j])
 		})
 	}
-
-	return dst
 }
