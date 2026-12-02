@@ -9,13 +9,6 @@ import (
 	geom "github.com/gravitton/geometry"
 )
 
-// bucket is the slots of the keys in one cell, kept in a slice so that walking every cell follows
-// the changes made to the hash rather than the order of a map.
-type bucket struct {
-	cell  cell
-	slots slotList
-}
-
 // Hash is a uniform spatial hash: keys stored with their boxes in square cells of one size over an
 // unbounded plane.
 //
@@ -474,4 +467,11 @@ func (h *Hash[K, T]) eachPair(visit func(a, b *slot[K, T])) {
 			visit(a, &h.slots[j])
 		})
 	}
+}
+
+// bucket is the slots of the keys in one cell, kept in a slice so that walking every cell follows
+// the changes made to the hash rather than the order of a map.
+type bucket struct {
+	cell  cell
+	slots slotList
 }
