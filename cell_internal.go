@@ -87,7 +87,7 @@ func axisIndex[N geom.Number](v, size N) int {
 // boundary tolerance geom compares at the magnitude, so a touch geom admits across a cell border
 // is never lost to rounding. It is zero for an integer T, which geom compares exactly.
 func tolerance[T geom.Number](magnitude float64) float64 {
-	return 4 * geom.EpsilonAt[T](magnitude)
+	return float64(4 * geom.EpsilonAt[T](magnitude))
 }
 
 // isFinite reports whether no coordinate of the box is NaN or infinite.
