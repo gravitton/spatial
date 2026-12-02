@@ -15,7 +15,7 @@
 [![Go Version][ico-go-version]][link-go]
 [![Software License][ico-license]][link-licence]
 
-Broad-phase spatial indexes: a spatial hash, its box, point and cast queries, and touching pairs
+Generic broad-phase spatial indexes: spatial hashes, flat or wrapped, with box, point and cast queries and touching pairs
 
 <hr>
 
