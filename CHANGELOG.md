@@ -6,7 +6,9 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/en/1.0.0/)
 and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.html).
 
 
-## [Unreleased](https://github.com/gravitton/spatial/compare/v0.1.3...main)
+## [Unreleased](https://github.com/gravitton/spatial/compare/v0.2.0...main)
+
+## [v0.2.0](https://github.com/gravitton/spatial/compare/v0.1.3...v0.2.0) (2026-12-02)
 
 ### Added
 - `WrappedHash`, a hash over a world whose opposite edges meet, with the methods of `Hash`, its queries and pairs reaching across the edges, each key and pair once, and a ray cast as far as one full wrap
