@@ -16,10 +16,6 @@ func newPanel(t theme, caption string, scale, size float64) *panel {
 	return &panel{canvas: newCanvas(t, caption), scale: scale, size: size}
 }
 
-func (p *panel) crop(area geom.Box[float64]) {
-	p.clip(geom.Bx(p.pixel(area.Min), p.pixel(area.Max)))
-}
-
 func (p *panel) shade(area geom.Box[float64], meets func(geom.Box[float64]) bool) {
 	for _, box := range p.cells(area) {
 		fill := p.theme.cell
@@ -74,10 +70,6 @@ func (p *panel) label(at point, text, color string) {
 func (p *panel) badge(at point, text string) {
 	p.circle(p.pixel(at), 10, style{fill: p.theme.accent})
 	p.text(p.pixel(at), font{size: 12}, span{text, p.theme.onAccent})
-}
-
-func (p *panel) tag(at point, text, color string) {
-	p.text(p.pixel(at), font{size: 8}, span{text, color})
 }
 
 func (p *panel) pixel(at point) point {
