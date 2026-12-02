@@ -12,6 +12,7 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
 - `WrappedHash`, a hash over a world whose opposite edges meet, with `Set`, `Delete`, `Clear`, `Pairs` and `AppendPairs`, each pair that touches across the edges once
 
 ### Changed
+- **breaking** `Hash.Set` stores the box with its corners in order, so `Get` returns it so and a box given with Min past Max touches what its corners span, where it was kept as given and touched only what spans it backwards
 - Require `geometry` v1.23.0
 
 ## [v0.1.3](https://github.com/gravitton/spatial/compare/v0.1.2...v0.1.3) (2026-11-27)

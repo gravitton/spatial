@@ -6,115 +6,86 @@ import (
 	geom "github.com/gravitton/geometry"
 )
 
-// maxCell is the largest cell index on either axis. A coordinate beyond the cells it reaches is
-// clamped into the outermost one, so an index never overflows.
-const maxCell = 1 << 30
+// cell is a cell by its column and row.
+type cell = geom.Point[int]
 
-// largeCells is the most cells a key is spread over; a key over more is kept in one list every
-// query scans.
-const largeCells = 256
-
-// cell is the index of a cell, its column and row.
-type cell struct {
-	x, y int
-}
-
-// cellRange is the cells from min to max inclusive; one with min past max on an axis is empty.
-type cellRange struct {
+// cellBox is the cells from min to max inclusive; one with min past max on an axis is empty.
+type cellBox struct {
 	min, max cell
 }
 
-// noCells is the empty range, the identity of union.
-var noCells = cellRange{cell{1, 1}, cell{0, 0}}
+const (
+	// maxCell is the largest index of a cell on either axis. A coordinate beyond the cells it
+	// reaches is clamped into the outermost one, so an index never overflows.
+	maxCell = 1 << 30
+	// largeCells is the most cells a key is spread over; a key over more is kept in one list every
+	// query scans.
+	largeCells = 256
+)
 
-// isEmpty reports whether the range holds no cell.
-func (r cellRange) isEmpty() bool {
-	return r.min.x > r.max.x || r.min.y > r.max.y
+// noCells is the empty box of cells, the identity of union.
+var noCells = cellBox{geom.Pt(1, 1), geom.Pt(0, 0)}
+
+// isEmpty reports whether the box holds no cell.
+func (r cellBox) isEmpty() bool {
+	return r.min.X > r.max.X || r.min.Y > r.max.Y
 }
 
-// contains reports whether the cell is in the range.
-func (r cellRange) contains(c cell) bool {
-	return r.min.x <= c.x && c.x <= r.max.x && r.min.y <= c.y && c.y <= r.max.y
+// contains reports whether the cell is in the box.
+func (r cellBox) contains(c cell) bool {
+	return r.min.X <= c.X && c.X <= r.max.X && r.min.Y <= c.Y && c.Y <= r.max.Y
 }
 
-// area returns the number of cells in a range that is not empty.
-func (r cellRange) area() int64 {
-	return (int64(r.max.x) - int64(r.min.x) + 1) * (int64(r.max.y) - int64(r.min.y) + 1)
+// area returns the number of cells in a box that is not empty.
+func (r cellBox) area() int64 {
+	return (int64(r.max.X) - int64(r.min.X) + 1) * (int64(r.max.Y) - int64(r.min.Y) + 1)
 }
 
-// isLarge reports whether a key over the range is kept out of the cells: it is spread over more
+// isLarge reports whether a key over the box is kept out of the cells: it is spread over more
 // than largeCells, or reaches a clamped outermost cell, where its true extent is unknown.
-func (r cellRange) isLarge() bool {
-	return r.area() > largeCells || r.min.x == -maxCell || r.min.y == -maxCell || r.max.x == maxCell || r.max.y == maxCell
+func (r cellBox) isLarge() bool {
+	return r.area() > largeCells || r.min.X == -maxCell || r.min.Y == -maxCell || r.max.X == maxCell || r.max.Y == maxCell
 }
 
-// intersect returns the cells in both ranges, and false where there are none.
-func (r cellRange) intersect(other cellRange) (cellRange, bool) {
-	common := cellRange{
-		cell{max(r.min.x, other.min.x), max(r.min.y, other.min.y)},
-		cell{min(r.max.x, other.max.x), min(r.max.y, other.max.y)},
+// clip returns the cells in both boxes, and false where there are none.
+func (r cellBox) clip(other cellBox) (cellBox, bool) {
+	common := cellBox{
+		geom.Pt(max(r.min.X, other.min.X), max(r.min.Y, other.min.Y)),
+		geom.Pt(min(r.max.X, other.max.X), min(r.max.Y, other.max.Y)),
 	}
 
 	return common, !common.isEmpty()
 }
 
-// union returns the smallest range holding both.
-func (r cellRange) union(other cellRange) cellRange {
+// union returns the smallest box holding both.
+func (r cellBox) union(other cellBox) cellBox {
 	if r.isEmpty() {
 		return other
 	}
 
-	return cellRange{
-		cell{min(r.min.x, other.min.x), min(r.min.y, other.min.y)},
-		cell{max(r.max.x, other.max.x), max(r.max.y, other.max.y)},
+	return cellBox{
+		geom.Pt(min(r.min.X, other.min.X), min(r.min.Y, other.min.Y)),
+		geom.Pt(max(r.max.X, other.max.X), max(r.max.Y, other.max.Y)),
 	}
 }
 
-// clampCell returns a floored cell coordinate as an index, clamped to the cells there are.
-func clampCell(f float64) int {
-	if f <= -maxCell {
-		return -maxCell
-	}
-	if f >= maxCell {
-		return maxCell
-	}
-
-	return int(f)
-}
-
-// column returns the index of the cell a float coordinate is in, along either axis.
-func column(v, size float64) int {
-	return clampCell(math.Floor(v / size))
-}
-
-// columnExact returns the index of the cell an integer coordinate is in, exactly, where the float64
-// division of column can round a coordinate on a border into the cell beside it.
-func columnExact(v, size int64) int {
-	return clampCell(float64(geom.FloorDiv(v, size)))
+// axisIndex returns the index on one axis, column or row, of the cell a coordinate is in, clamped
+// to the cells there are. An integer coordinate is divided exactly, where a float64 division could
+// round one on a border into the cell beside it.
+func axisIndex[N geom.Number](v, size N) int {
+	return int(max(-maxCell, min(maxCell, float64(geom.FloorDiv(v, size)))))
 }
 
 // tolerance returns the margin a box is grown by before its cells are taken: four times the
 // boundary tolerance geom compares at the magnitude, so a touch geom admits across a cell border
 // is never lost to rounding. It is zero for an integer T, which geom compares exactly.
 func tolerance[T geom.Number](magnitude float64) float64 {
-	switch geom.Epsilon[T]() {
-	case 0:
-		return 0
-	case geom.Delta32:
-		return float64(4 * max(geom.Delta32, magnitude*0x1p-22))
-	default:
-		return float64(4 * max(geom.Delta, magnitude*0x1p-51))
-	}
-}
-
-// isInt reports whether T is an integer type.
-func isInt[T geom.Number]() bool {
-	return T(1)/T(2) == 0
+	return 4 * geom.EpsilonAt[T](magnitude)
 }
 
 // isFinite reports whether no coordinate of the box is NaN or infinite.
 func isFinite[T geom.Number](box geom.Box[T]) bool {
-	return geom.IsFinite(box.Min.X) && geom.IsFinite(box.Min.Y) && geom.IsFinite(box.Max.X) && geom.IsFinite(box.Max.Y)
+	return box.Min.IsFinite() && box.Max.IsFinite()
 }
 
 // magnitudeOf returns the largest absolute coordinate of the points, the magnitude geom takes its

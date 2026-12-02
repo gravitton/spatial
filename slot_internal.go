@@ -11,14 +11,14 @@ import (
 type slot[K comparable, T geom.Number] struct {
 	key   K
 	box   geom.Box[T]
-	cells cellRange
+	cells cellBox
 	large bool
 }
 
-// firstIn returns the first cell of the range the slot's cells and the given ones share, the one
+// firstIn returns the first cell of the box the slot's cells and the given ones share, the one
 // cell a key spread over several is reported in.
-func (s *slot[K, T]) firstIn(cells cellRange) cell {
-	return cell{max(s.cells.min.x, cells.min.x), max(s.cells.min.y, cells.min.y)}
+func (s *slot[K, T]) firstIn(cells cellBox) cell {
+	return geom.Pt(max(s.cells.min.X, cells.min.X), max(s.cells.min.Y, cells.min.Y))
 }
 
 // slotList is the slots of the keys in one cell, or of the large keys, in no order.

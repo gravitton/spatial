@@ -16,11 +16,11 @@ import (
 type Hash[K comparable, T geom.Number] struct {
 	cellSize T
 	slots    []slot[K, T]
-	index    map[K]int
+	keys     map[K]int
 	cells    map[cell]int
 	buckets  []bucket
 	large    slotList
-	occupied cellRange
+	occupied cellBox
 }
 
 // NewHash returns an empty hash with square cells of the given size. It panics for a cell size
@@ -32,7 +32,7 @@ func NewHash[K comparable, T geom.Number](cellSize T) *Hash[K, T] {
 
 	return &Hash[K, T]{
 		cellSize: cellSize,
-		index:    map[K]int{},
+		keys:     map[K]int{},
 		cells:    map[cell]int{},
 		occupied: noCells,
 	}
@@ -43,23 +43,25 @@ func (h *Hash[K, T]) CellSize() T {
 	return h.cellSize
 }
 
-// Set stores the key with the box, replacing the box it had.
+// Set stores the key with the box, its corners put in order, replacing the box it had.
 func (h *Hash[K, T]) Set(key K, box geom.Box[T]) {
-	i, ok := h.index[key]
+	box = box.Canonical()
+
+	i, ok := h.keys[key]
+	if ok && h.slots[i].box == box {
+		return
+	}
+
+	cells, large := h.cellsFor(box)
 	if !ok {
-		h.index[key] = len(h.slots)
+		h.keys[key] = len(h.slots)
 		h.slots = append(h.slots, slot[K, T]{key: key})
-		h.place(len(h.slots)-1, box)
+		h.place(len(h.slots)-1, box, cells, large)
 
 		return
 	}
 
 	s := &h.slots[i]
-	if s.box == box {
-		return
-	}
-
-	cells, large := h.cellsOf(box)
 	if large == s.large && (large || cells == s.cells) {
 		s.box = box
 
@@ -67,12 +69,12 @@ func (h *Hash[K, T]) Set(key K, box geom.Box[T]) {
 	}
 
 	h.unplace(i)
-	h.place(i, box)
+	h.place(i, box, cells, large)
 }
 
 // Delete removes the key; a key not stored is ignored.
 func (h *Hash[K, T]) Delete(key K) {
-	i, ok := h.index[key]
+	i, ok := h.keys[key]
 	if !ok {
 		return
 	}
@@ -82,30 +84,29 @@ func (h *Hash[K, T]) Delete(key K) {
 	last := len(h.slots) - 1
 	if i != last {
 		h.slots[i] = h.slots[last]
-		h.index[h.slots[i].key] = i
+		h.keys[h.slots[i].key] = i
 		h.renumber(last, i)
 	}
 
 	h.slots[last] = slot[K, T]{}
 	h.slots = h.slots[:last]
-	delete(h.index, key)
+	delete(h.keys, key)
 }
 
 // Clear removes every key.
 func (h *Hash[K, T]) Clear() {
 	clear(h.slots)
 	h.slots = h.slots[:0]
-	clear(h.index)
+	clear(h.keys)
 	clear(h.cells)
 	h.buckets = h.buckets[:0]
 	h.large = h.large[:0]
 	h.occupied = noCells
 }
 
-// place stores the slot's key over the cells of the box.
-func (h *Hash[K, T]) place(i int, box geom.Box[T]) {
-	cells, large := h.cellsOf(box)
-
+// place stores the slot's key with the box over its cells, or with the large keys, as cellsFor
+// gives them.
+func (h *Hash[K, T]) place(i int, box geom.Box[T], cells cellBox, large bool) {
 	s := &h.slots[i]
 	s.box, s.cells, s.large = box, cells, large
 
@@ -116,27 +117,27 @@ func (h *Hash[K, T]) place(i int, box geom.Box[T]) {
 	}
 
 	h.occupied = h.occupied.union(cells)
-	for y := cells.min.y; y <= cells.max.y; y++ {
-		for x := cells.min.x; x <= cells.max.x; x++ {
-			b := h.fill(cell{x, y})
+	for y := cells.min.Y; y <= cells.max.Y; y++ {
+		for x := cells.min.X; x <= cells.max.X; x++ {
+			b := h.bucketFor(geom.Pt(x, y))
 			b.slots = append(b.slots, i)
 		}
 	}
 }
 
-// fill returns the bucket of the cell, taking the next one for a cell that held no key, with the
-// list of a cell emptied before where one is kept past the end.
-func (h *Hash[K, T]) fill(c cell) *bucket {
-	if n, ok := h.cells[c]; ok {
+// bucketFor returns the bucket of the cell, taking the next one for a cell that held no key, with
+// the list of a bucket emptied before where one is kept past the end.
+func (h *Hash[K, T]) bucketFor(at cell) *bucket {
+	if n, ok := h.cells[at]; ok {
 		return &h.buckets[n]
 	}
 
 	n := len(h.buckets)
-	h.cells[c] = n
+	h.cells[at] = n
 	h.buckets = slices.Grow(h.buckets, 1)[:n+1]
 
 	b := &h.buckets[n]
-	b.cell, b.slots = c, b.slots[:0]
+	b.cell, b.slots = at, b.slots[:0]
 
 	return b
 }
@@ -150,9 +151,9 @@ func (h *Hash[K, T]) unplace(i int) {
 		return
 	}
 
-	for y := s.cells.min.y; y <= s.cells.max.y; y++ {
-		for x := s.cells.min.x; x <= s.cells.max.x; x++ {
-			n := h.cells[cell{x, y}]
+	for y := s.cells.min.Y; y <= s.cells.max.Y; y++ {
+		for x := s.cells.min.X; x <= s.cells.max.X; x++ {
+			n := h.cells[geom.Pt(x, y)]
 			b := &h.buckets[n]
 			b.slots = b.slots.without(i)
 			if len(b.slots) == 0 {
@@ -162,9 +163,9 @@ func (h *Hash[K, T]) unplace(i int) {
 	}
 }
 
-// drop removes the emptied bucket and its cell, the last bucket moved into its place. The emptied
-// one is kept past the end, so the next cell to fill takes its list and a key moving across a
-// border allocates nothing.
+// drop removes the emptied n-th bucket and its cell, the last bucket moved into its place. The
+// emptied one is kept past the end, so the next cell to fill takes its list and a key moving across
+// a border allocates nothing.
 func (h *Hash[K, T]) drop(n int) {
 	delete(h.cells, h.buckets[n].cell)
 
@@ -186,21 +187,21 @@ func (h *Hash[K, T]) renumber(from, to int) {
 		return
 	}
 
-	for y := s.cells.min.y; y <= s.cells.max.y; y++ {
-		for x := s.cells.min.x; x <= s.cells.max.x; x++ {
-			h.buckets[h.cells[cell{x, y}]].slots.replace(from, to)
+	for y := s.cells.min.Y; y <= s.cells.max.Y; y++ {
+		for x := s.cells.min.X; x <= s.cells.max.X; x++ {
+			h.buckets[h.cells[geom.Pt(x, y)]].slots.replace(from, to)
 		}
 	}
 }
 
-// cellsOf returns the cells a key with the box is spread over, and whether it is large instead: too
-// many cells, or a coordinate that is NaN, infinite or beyond the cells.
-func (h *Hash[K, T]) cellsOf(box geom.Box[T]) (cellRange, bool) {
+// cellsFor returns the cells a key with the box is spread over, and whether it is large instead:
+// too many cells, or a coordinate that is NaN, infinite or beyond the cells.
+func (h *Hash[K, T]) cellsFor(box geom.Box[T]) (cellBox, bool) {
 	if !isFinite(box) {
 		return noCells, true
 	}
 
-	cells := h.rangeOf(box)
+	cells := h.cellsAround(box)
 	if cells.isLarge() {
 		return noCells, true
 	}
@@ -208,31 +209,29 @@ func (h *Hash[K, T]) cellsOf(box geom.Box[T]) (cellRange, bool) {
 	return cells, false
 }
 
-// rangeOf returns the cells within the tolerance of a finite box.
-func (h *Hash[K, T]) rangeOf(box geom.Box[T]) cellRange {
+// cellsAround returns the cells within the tolerance of a finite box.
+func (h *Hash[K, T]) cellsAround(box geom.Box[T]) cellBox {
 	box = box.Canonical()
 
-	if isInt[T]() {
-		size := int64(h.cellSize)
-
-		return cellRange{
-			cell{columnExact(int64(box.Min.X), size), columnExact(int64(box.Min.Y), size)},
-			cell{columnExact(int64(box.Max.X), size), columnExact(int64(box.Max.Y), size)},
+	if geom.IsInteger[T]() {
+		return cellBox{
+			geom.Pt(axisIndex(box.Min.X, h.cellSize), axisIndex(box.Min.Y, h.cellSize)),
+			geom.Pt(axisIndex(box.Max.X, h.cellSize), axisIndex(box.Max.Y, h.cellSize)),
 		}
 	}
 
 	a, b, size := box.Min.Float(), box.Max.Float(), float64(h.cellSize)
 	margin := tolerance[T](magnitudeOf(a, b))
 
-	return cellRange{
-		cell{column(a.X-margin, size), column(a.Y-margin, size)},
-		cell{column(b.X+margin, size), column(b.Y+margin, size)},
+	return cellBox{
+		geom.Pt(axisIndex(a.X-margin, size), axisIndex(a.Y-margin, size)),
+		geom.Pt(axisIndex(b.X+margin, size), axisIndex(b.Y+margin, size)),
 	}
 }
 
 // Get returns the box stored with the key, and false where the key is not stored.
 func (h *Hash[K, T]) Get(key K) (geom.Box[T], bool) {
-	i, ok := h.index[key]
+	i, ok := h.keys[key]
 	if !ok {
 		return geom.Box[T]{}, false
 	}
@@ -264,71 +263,11 @@ func (h *Hash[K, T]) QueryBox(box geom.Box[T]) []K {
 
 // AppendQueryBox appends the keys of QueryBox to dst and returns the extended slice.
 func (h *Hash[K, T]) AppendQueryBox(dst []K, box geom.Box[T]) []K {
-	if !isFinite(box) {
-		for _, s := range h.slots {
-			if s.box.IntersectsBox(box) {
-				dst = append(dst, s.key)
-			}
-		}
-
-		return dst
-	}
-
-	for _, i := range h.large {
-		if s := &h.slots[i]; s.box.IntersectsBox(box) {
-			dst = append(dst, s.key)
-		}
-	}
-
 	h.eachTouching(box, func(i int) {
 		dst = append(dst, h.slots[i].key)
 	})
 
 	return dst
-}
-
-// eachTouching calls visit with every key kept in cells whose box touches the finite box, once:
-// in the first cell of the range the box's cells and its own share.
-func (h *Hash[K, T]) eachTouching(box geom.Box[T], visit func(i int)) {
-	cells, ok := h.rangeOf(box).intersect(h.occupied)
-	if !ok {
-		return
-	}
-
-	if cells.area() <= int64(len(h.buckets)) {
-		for y := cells.min.y; y <= cells.max.y; y++ {
-			for x := cells.min.x; x <= cells.max.x; x++ {
-				c := cell{x, y}
-				h.eachTouchingIn(c, h.slotsIn(c), cells, box, visit)
-			}
-		}
-
-		return
-	}
-
-	for _, b := range h.buckets {
-		if cells.contains(b.cell) {
-			h.eachTouchingIn(b.cell, b.slots, cells, box, visit)
-		}
-	}
-}
-
-// eachTouchingIn calls visit with the keys of the cell's list that eachTouching reports there.
-func (h *Hash[K, T]) eachTouchingIn(c cell, list slotList, cells cellRange, box geom.Box[T], visit func(i int)) {
-	for _, i := range list {
-		if s := &h.slots[i]; s.firstIn(cells) == c && s.box.IntersectsBox(box) {
-			visit(i)
-		}
-	}
-}
-
-// slotsIn returns the slots of the keys in the cell, none for a cell that holds no key.
-func (h *Hash[K, T]) slotsIn(c cell) slotList {
-	if n, ok := h.cells[c]; ok {
-		return h.buckets[n].slots
-	}
-
-	return nil
 }
 
 // QueryPoint returns the keys whose box contains the point, in no particular order.
@@ -346,7 +285,7 @@ func (h *Hash[K, T]) AppendQueryPoint(dst []K, point geom.Point[T]) []K {
 func (h *Hash[K, T]) QuerySegment(segment geom.Segment[T]) iter.Seq[K] {
 	return func(yield func(K) bool) {
 		start, end := segment.Start.Float(), segment.End.Float()
-		h.walk(start, end.Subtract(start), 1, magnitudeOf(start, end), segment.IntersectsBox, yield)
+		h.walk(geom.Ry(start, end.Subtract(start)), 1, magnitudeOf(start, end), segment.IntersectsBox, yield)
 	}
 }
 
@@ -363,8 +302,7 @@ func (h *Hash[K, T]) AppendQuerySegment(dst []K, segment geom.Segment[T]) []K {
 // change while it is ranged.
 func (h *Hash[K, T]) QueryRay(ray geom.Ray[T]) iter.Seq[K] {
 	return func(yield func(K) bool) {
-		origin := ray.Origin.Float()
-		h.walk(origin, ray.Vector.Float(), math.Inf(1), magnitudeOf(origin), ray.IntersectsBox, yield)
+		h.walk(ray.Float(), math.Inf(1), magnitudeOf(ray.Origin.Float()), ray.IntersectsBox, yield)
 	}
 }
 
@@ -375,47 +313,6 @@ func (h *Hash[K, T]) AppendQueryRay(dst []K, ray geom.Ray[T]) []K {
 	}
 
 	return dst
-}
-
-// walk yields the keys whose box the cast meets, the large ones first and then the others at the
-// first cell of theirs the cast passes, until yield returns false. A cast with a coordinate that is
-// NaN or infinite has no cells to walk, and geom has it meet no box.
-func (h *Hash[K, T]) walk(origin geom.Point[float64], direction geom.Vector[float64], reach, magnitude float64, meets func(geom.Box[T]) bool, yield func(K) bool) {
-	for _, i := range h.large {
-		if s := &h.slots[i]; meets(s.box) && !yield(s.key) {
-			return
-		}
-	}
-
-	if !geom.IsFinite(magnitude) || !geom.IsFinite(direction.X) || !geom.IsFinite(direction.Y) {
-		return
-	}
-
-	c, ok := newCast[T](origin, direction, reach, magnitude, float64(h.cellSize), h.occupied)
-	if !ok {
-		return
-	}
-
-	previous := noSpan
-	for y := c.first; ; y += c.step {
-		current := c.row(y)
-
-		more := c.cells(y, current, func(at cell) bool {
-			for _, i := range h.slotsIn(at) {
-				s := &h.slots[i]
-				if c.enters(s.cells, at, current, previous) && meets(s.box) && !yield(s.key) {
-					return false
-				}
-			}
-
-			return true
-		})
-		if !more || y == c.last {
-			return
-		}
-
-		previous = current
-	}
 }
 
 // Pairs returns every pair of keys whose boxes touch, each pair once in no particular order.
@@ -430,6 +327,64 @@ func (h *Hash[K, T]) AppendPairs(dst []Pair[K]) []Pair[K] {
 	})
 
 	return dst
+}
+
+// eachTouching calls visit with every key whose box touches the given one, once: by a scan for a
+// box with a NaN or infinite coordinate, else the large keys and then those in the cells it
+// touches.
+func (h *Hash[K, T]) eachTouching(box geom.Box[T], visit func(i int)) {
+	if !isFinite(box) {
+		for i := range h.slots {
+			if h.slots[i].box.IntersectsBox(box) {
+				visit(i)
+			}
+		}
+
+		return
+	}
+
+	for _, i := range h.large {
+		if h.slots[i].box.IntersectsBox(box) {
+			visit(i)
+		}
+	}
+
+	h.eachInCells(box, visit)
+}
+
+// eachInCells calls visit with every key kept in the cells the finite box touches whose box
+// touches it, once: in the first cell its own cells and the given box's share.
+func (h *Hash[K, T]) eachInCells(box geom.Box[T], visit func(i int)) {
+	cells, ok := h.cellsAround(box).clip(h.occupied)
+	if !ok {
+		return
+	}
+
+	if cells.area() <= int64(len(h.buckets)) {
+		for y := cells.min.Y; y <= cells.max.Y; y++ {
+			for x := cells.min.X; x <= cells.max.X; x++ {
+				at := geom.Pt(x, y)
+				h.eachInCell(at, h.slotsIn(at), cells, box, visit)
+			}
+		}
+
+		return
+	}
+
+	for _, b := range h.buckets {
+		if cells.contains(b.cell) {
+			h.eachInCell(b.cell, b.slots, cells, box, visit)
+		}
+	}
+}
+
+// eachInCell calls visit with the keys of the cell's list that eachInCells reports there.
+func (h *Hash[K, T]) eachInCell(at cell, list slotList, cells cellBox, box geom.Box[T], visit func(i int)) {
+	for _, i := range list {
+		if s := &h.slots[i]; s.firstIn(cells) == at && s.box.IntersectsBox(box) {
+			visit(i)
+		}
+	}
 }
 
 // eachPair calls visit with the slots of every pair of keys whose boxes touch, each pair once.
@@ -463,10 +418,60 @@ func (h *Hash[K, T]) eachPair(visit func(a, b *slot[K, T])) {
 			continue
 		}
 
-		h.eachTouching(a.box, func(j int) {
+		h.eachInCells(a.box, func(j int) {
 			visit(a, &h.slots[j])
 		})
 	}
+}
+
+// walk yields the keys whose box the cast meets, the large ones first and then the others at the
+// first cell of theirs the cast passes, until yield returns false. A cast with a coordinate that is
+// NaN or infinite has no cells to walk, and geom has it meet no box.
+func (h *Hash[K, T]) walk(ray geom.Ray[float64], reach, magnitude float64, meets func(geom.Box[T]) bool, yield func(K) bool) {
+	for _, i := range h.large {
+		if s := &h.slots[i]; meets(s.box) && !yield(s.key) {
+			return
+		}
+	}
+
+	if !geom.IsFinite(magnitude) || !ray.Vector.IsFinite() {
+		return
+	}
+
+	c, ok := newCast[T](ray, reach, magnitude, float64(h.cellSize), h.occupied)
+	if !ok {
+		return
+	}
+
+	previous := noSpan
+	for y := c.first; ; y += c.step {
+		columns := c.row(y)
+
+		more := c.cells(y, columns, func(at cell) bool {
+			for _, i := range h.slotsIn(at) {
+				s := &h.slots[i]
+				if c.enters(s.cells, at, columns, previous) && meets(s.box) && !yield(s.key) {
+					return false
+				}
+			}
+
+			return true
+		})
+		if !more || y == c.last {
+			return
+		}
+
+		previous = columns
+	}
+}
+
+// slotsIn returns the slots of the keys in the cell, none for a cell that holds no key.
+func (h *Hash[K, T]) slotsIn(c cell) slotList {
+	if n, ok := h.cells[c]; ok {
+		return h.buckets[n].slots
+	}
+
+	return nil
 }
 
 // bucket is the slots of the keys in one cell, kept in a slice so that walking every cell follows

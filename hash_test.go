@@ -2,6 +2,7 @@ package spatial_test
 
 import (
 	"fmt"
+	"iter"
 	"math"
 	"math/rand/v2"
 	"slices"
@@ -11,6 +12,29 @@ import (
 	"github.com/gravitton/assert"
 	geom "github.com/gravitton/geometry"
 	. "github.com/gravitton/spatial"
+)
+
+// index is the method set every index of the package shares.
+type index[K comparable, T geom.Number] interface {
+	CellSize() T
+	Set(key K, box geom.Box[T])
+	Delete(key K)
+	Clear()
+	Get(key K) (geom.Box[T], bool)
+	Len() int
+	All() iter.Seq2[K, geom.Box[T]]
+	QueryBox(box geom.Box[T]) []K
+	AppendQueryBox(dst []K, box geom.Box[T]) []K
+	QueryPoint(point geom.Point[T]) []K
+	AppendQueryPoint(dst []K, point geom.Point[T]) []K
+	QuerySegment(segment geom.Segment[T]) iter.Seq[K]
+	AppendQuerySegment(dst []K, segment geom.Segment[T]) []K
+	Pairs() []Pair[K]
+	AppendPairs(dst []Pair[K]) []Pair[K]
+}
+
+var (
+	_ index[int, float64] = (*Hash[int, float64])(nil)
 )
 
 func TestNewHash(t *testing.T) {
@@ -111,6 +135,15 @@ func TestHash_Set(t *testing.T) {
 		assert.Equal(t, h.QueryPoint(geom.Pt(1e12, 1e12)), []int{1})
 		assert.Equal(t, h.QueryPoint(geom.Pt(-1e12, -1e12)), []int{2})
 	})
+	t.Run("puts the corners of the box in order", func(t *testing.T) {
+		h := NewHash[int](10)
+		h.Set(1, geom.Box[int]{Min: geom.Pt(14, 4), Max: geom.Pt(1, 1)})
+		h.Set(2, geom.Bx(geom.Pt(12, 2), geom.Pt(20, 3)))
+
+		box, _ := h.Get(1)
+		assert.Equal(t, box, geom.Bx(geom.Pt(1, 1), geom.Pt(14, 4)))
+		assertPairs(t, h.Pairs(), []Pair[int]{{1, 2}})
+	})
 	t.Run("allocates nothing moving within cells already used", func(t *testing.T) {
 		h := NewHash[int](10)
 		a, b := geom.Bx(geom.Pt(1, 1), geom.Pt(4, 4)), geom.Bx(geom.Pt(11, 1), geom.Pt(14, 4))
@@ -130,7 +163,6 @@ func BenchmarkHash_Set(b *testing.B) {
 		b.Run(layout.name, func(b *testing.B) {
 			h, boxes := benchmarkHash(layout)
 			step := geom.Vec(20.0, 12)
-			b.ResetTimer()
 			for i := 0; b.Loop(); i++ {
 				key := i % len(boxes)
 				if i/len(boxes)%2 == 0 {
@@ -359,7 +391,6 @@ func BenchmarkHash_AppendQueryBox(b *testing.B) {
 		b.Run("hash/"+layout.name, func(b *testing.B) {
 			h, boxes := benchmarkHash(layout)
 			dst := make([]int, 0, 64)
-			b.ResetTimer()
 			for i := 0; b.Loop(); i++ {
 				sinkKeys = h.AppendQueryBox(dst, boxes[i%len(boxes)])
 			}
@@ -367,7 +398,6 @@ func BenchmarkHash_AppendQueryBox(b *testing.B) {
 		b.Run("scan/"+layout.name, func(b *testing.B) {
 			_, boxes := benchmarkHash(layout)
 			dst := make([]int, 0, 64)
-			b.ResetTimer()
 			for i := 0; b.Loop(); i++ {
 				query := boxes[i%len(boxes)]
 				dst = dst[:0]
@@ -516,7 +546,6 @@ func BenchmarkHash_AppendQuerySegment(b *testing.B) {
 			b.Run("hash/"+length.name+"/"+layout.name, func(b *testing.B) {
 				h, boxes := benchmarkHash(layout)
 				dst := make([]int, 0, 64)
-				b.ResetTimer()
 				for i := 0; b.Loop(); i++ {
 					sinkKeys = h.AppendQuerySegment(dst, length.segment(boxes, i))
 				}
@@ -524,7 +553,6 @@ func BenchmarkHash_AppendQuerySegment(b *testing.B) {
 			b.Run("scan/"+length.name+"/"+layout.name, func(b *testing.B) {
 				_, boxes := benchmarkHash(layout)
 				dst := make([]int, 0, 64)
-				b.ResetTimer()
 				for i := 0; b.Loop(); i++ {
 					segment := length.segment(boxes, i)
 					dst = dst[:0]
@@ -634,7 +662,6 @@ func BenchmarkHash_AppendPairs(b *testing.B) {
 		b.Run("hash/"+layout.name, func(b *testing.B) {
 			h, _ := benchmarkHash(layout)
 			var dst []Pair[int]
-			b.ResetTimer()
 			for b.Loop() {
 				dst = h.AppendPairs(dst[:0])
 			}
@@ -688,7 +715,7 @@ func FuzzHash(f *testing.F) {
 			case 0, 1:
 				box := randomBox(rng, 4.0)
 				h.Set(key, box)
-				stored[key] = box
+				stored[key] = box.Canonical()
 			case 2:
 				h.Delete(key)
 				delete(stored, key)
@@ -896,7 +923,7 @@ func newFixture[T geom.Number](cellSize T) fixture {
 
 		box := castBox[T](randomBox(rng, float64(cellSize)))
 		h.Set(key, box)
-		stored[key] = box
+		stored[key] = box.Canonical()
 	}
 
 	return fixture{
@@ -994,16 +1021,11 @@ func castPoint[T geom.Number](point geom.Point[float64]) geom.Point[T] {
 
 // castCoordinate returns the coordinate cast into T as castBox does.
 func castCoordinate[T geom.Number](v float64) T {
-	if isInt[T]() && !geom.IsFinite(v) {
+	if geom.IsInteger[T]() && !geom.IsFinite(v) {
 		return 0
 	}
 
 	return geom.Cast[T](v)
-}
-
-// isInt reports whether T is an integer type.
-func isInt[T geom.Number]() bool {
-	return T(1)/T(2) == 0
 }
 
 // scanKeys returns the keys whose box passes the test.

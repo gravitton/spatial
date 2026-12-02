@@ -4,8 +4,8 @@ import (
 	geom "github.com/gravitton/geometry"
 )
 
-// cast is the walk of the points origin + t·direction for t from from to to, clipped to the
-// occupied cells grown by the margin.
+// cast is the walk of the points of the ray at t from from to to, clipped to the occupied cells
+// grown by the margin.
 //
 // The walk takes the rows in the order the cast crosses them, and in each row the columns the cast
 // passes within the margin, in the order it passes them. Every row's columns lie on the far side of
@@ -13,54 +13,52 @@ import (
 // consecutive; that lets enters find the first walked cell of a key from the current and previous
 // row alone.
 type cast struct {
-	origin    geom.Point[float64]
-	direction geom.Vector[float64]
-	from, to  float64
-	margin    float64
-	size      float64
-	columns   span
-	first     int
-	last      int
-	step      int
+	ray      geom.Ray[float64]
+	from, to float64
+	margin   float64
+	size     float64
+	columns  span
+	first    int
+	last     int
+	step     int
 }
 
-// newCast returns the walk of the points origin + t·direction for t from zero to reach over the
-// occupied cells, and false where the cast misses them. The magnitude is that of the cast as geom
-// takes it, which the margin is grown to.
-func newCast[T geom.Number](origin geom.Point[float64], direction geom.Vector[float64], reach, magnitude, size float64, occupied cellRange) (cast, bool) {
+// newCast returns the walk of the points of the ray at t from zero to reach over the occupied
+// cells, and false where the cast misses them. The magnitude is that of the cast as geom takes it,
+// which the margin is grown to.
+func newCast[T geom.Number](ray geom.Ray[float64], reach, magnitude, size float64, occupied cellBox) (cast, bool) {
 	if occupied.isEmpty() {
 		return cast{}, false
 	}
 
-	low := geom.Point[float64]{X: float64(float64(occupied.min.x) * size), Y: float64(float64(occupied.min.y) * size)}
-	high := geom.Point[float64]{X: float64(float64(occupied.max.x+1) * size), Y: float64(float64(occupied.max.y+1) * size)}
+	low := occupied.min.Float().Multiply(size)
+	high := occupied.max.AddXY(1, 1).Float().Multiply(size)
 
 	magnitude = max(magnitude, magnitudeOf(low, high))
 
 	c := cast{
-		origin:    origin,
-		direction: direction,
-		to:        reach,
-		margin:    max(tolerance[T](magnitude), tolerance[float64](magnitude)),
-		size:      size,
-		columns:   span{occupied.min.x, occupied.max.x},
+		ray:     ray,
+		to:      reach,
+		margin:  max(tolerance[T](magnitude), tolerance[float64](magnitude)),
+		size:    size,
+		columns: span{occupied.min.X, occupied.max.X},
 	}
 
-	if direction.X == 0 && direction.Y == 0 {
+	if ray.Vector == (geom.Vector[float64]{}) {
 		c.to = 0
 	}
 
-	if !c.clip(origin.X, direction.X, low.X, high.X) || !c.clip(origin.Y, direction.Y, low.Y, high.Y) {
+	if !c.clip(ray.Origin.X, ray.Vector.X, low.X, high.X) || !c.clip(ray.Origin.Y, ray.Vector.Y, low.Y, high.Y) {
 		return cast{}, false
 	}
 
-	ya, yb := origin.Y+float64(c.from*direction.Y), origin.Y+float64(c.to*direction.Y)
-	lo := geom.Clamp(column(min(ya, yb)-c.margin, size), occupied.min.y, occupied.max.y)
-	hi := geom.Clamp(column(max(ya, yb)+c.margin, size), occupied.min.y, occupied.max.y)
+	minY, maxY := along(ray.Origin.Y, ray.Vector.Y, c.from, c.to)
+	minRow := geom.Clamp(axisIndex(minY-c.margin, size), occupied.min.Y, occupied.max.Y)
+	maxRow := geom.Clamp(axisIndex(maxY+c.margin, size), occupied.min.Y, occupied.max.Y)
 
-	c.first, c.last, c.step = lo, hi, 1
-	if direction.Y < 0 {
-		c.first, c.last, c.step = hi, lo, -1
+	c.first, c.last, c.step = minRow, maxRow, 1
+	if ray.Vector.Y < 0 {
+		c.first, c.last, c.step = maxRow, minRow, -1
 	}
 
 	return c, true
@@ -75,10 +73,26 @@ func (c *cast) clip(origin, direction, low, high float64) bool {
 		return low <= origin && origin <= high
 	}
 
-	ta, tb := (low-origin)/direction, (high-origin)/direction
-	c.from, c.to = max(c.from, min(ta, tb)), min(c.to, max(ta, tb))
+	from, to := within(origin, direction, low, high)
+	c.from, c.to = max(c.from, from), min(c.to, to)
 
 	return c.from <= c.to
+}
+
+// within returns the parameters, in order, between which origin + t·direction lies from low to
+// high, for a direction that is not zero.
+func within(origin, direction, low, high float64) (from, to float64) {
+	tLow, tHigh := (low-origin)/direction, (high-origin)/direction
+
+	return min(tLow, tHigh), max(tLow, tHigh)
+}
+
+// along returns the coordinates, low to high, that origin + t·direction takes on one axis for t
+// from from to to: the inverse of within.
+func along(origin, direction, from, to float64) (low, high float64) {
+	a, b := origin+float64(from*direction), origin+float64(to*direction)
+
+	return min(a, b), max(a, b)
 }
 
 // row returns the columns the walk passes in the row: those within the margin of the cast where it
@@ -87,23 +101,30 @@ func (c *cast) clip(origin, direction, low, high float64) bool {
 func (c *cast) row(y int) span {
 	from, to := c.from, c.to
 
-	if c.direction.Y != 0 {
-		ta := (float64(float64(y)*c.size) - c.margin - c.origin.Y) / c.direction.Y
-		tb := (float64(float64(y+1)*c.size) + c.margin - c.origin.Y) / c.direction.Y
-		from, to = max(from, min(ta, tb)), min(to, max(ta, tb))
+	if c.ray.Vector.Y != 0 {
+		low, high := c.edge(y)-c.margin, c.edge(y+1)+c.margin
+		rowFrom, rowTo := within(c.ray.Origin.Y, c.ray.Vector.Y, low, high)
+		from, to = max(from, rowFrom), min(to, rowTo)
 	}
 
-	xa, xb := c.origin.X+float64(from*c.direction.X), c.origin.X+float64(to*c.direction.X)
+	low, high := along(c.ray.Origin.X, c.ray.Vector.X, from, to)
+	first := axisIndex(low-c.margin, c.size)
+	last := axisIndex(high+c.margin, c.size)
 
-	return span{max(column(min(xa, xb)-c.margin, c.size), c.columns.lo), min(column(max(xa, xb)+c.margin, c.size), c.columns.hi)}
+	return span{max(first, c.columns.min), min(last, c.columns.max)}
+}
+
+// edge returns the coordinate of the low edge of the cells at the index, along either axis.
+func (c *cast) edge(index int) float64 {
+	return float64(float64(index) * c.size)
 }
 
 // cells calls visit with every cell the walk passes in the row, in the order it passes them, until
 // visit returns false, and reports whether it never did.
 func (c *cast) cells(y int, columns span, visit func(cell) bool) bool {
-	if c.direction.X < 0 {
-		for x := columns.hi; x >= columns.lo; x-- {
-			if !visit(cell{x, y}) {
+	if c.ray.Vector.X < 0 {
+		for x := columns.max; x >= columns.min; x-- {
+			if !visit(geom.Pt(x, y)) {
 				return false
 			}
 		}
@@ -111,8 +132,8 @@ func (c *cast) cells(y int, columns span, visit func(cell) bool) bool {
 		return true
 	}
 
-	for x := columns.lo; x <= columns.hi; x++ {
-		if !visit(cell{x, y}) {
+	for x := columns.min; x <= columns.max; x++ {
+		if !visit(geom.Pt(x, y)) {
 			return false
 		}
 	}
@@ -120,30 +141,31 @@ func (c *cast) cells(y int, columns span, visit func(cell) bool) bool {
 	return true
 }
 
-// enters reports whether the cell is the first the walk passes of the range: the walk passes none
-// of it in the previous row, and the cell is the first of it in the current one.
-func (c *cast) enters(r cellRange, at cell, current, previous span) bool {
-	before := at.y - c.step
-	if r.min.y <= before && before <= r.max.y && previous.overlaps(r.min.x, r.max.x) {
+// enters reports whether the cell the walk is at is the first it passes of a key's cells: the walk
+// passes none of them in the previous row's columns, and the cell is the first of them in the
+// columns of its own row.
+func (c *cast) enters(cells cellBox, at cell, columns, previous span) bool {
+	previousRow := at.Y - c.step
+	if cells.min.Y <= previousRow && previousRow <= cells.max.Y && previous.overlaps(cells.min.X, cells.max.X) {
 		return false
 	}
 
-	if c.direction.X < 0 {
-		return at.x == min(current.hi, r.max.x)
+	if c.ray.Vector.X < 0 {
+		return at.X == min(columns.max, cells.max.X)
 	}
 
-	return at.x == max(current.lo, r.min.x)
+	return at.X == max(columns.min, cells.min.X)
 }
 
-// span is the columns from lo to hi inclusive; one with lo past hi is empty.
+// span is the columns from min to max inclusive; one with min past max is empty.
 type span struct {
-	lo, hi int
+	min, max int
 }
 
 // noSpan is the empty span.
 var noSpan = span{1, 0}
 
-// overlaps reports whether the span holds a column from lo to hi.
-func (s span) overlaps(lo, hi int) bool {
-	return max(s.lo, lo) <= min(s.hi, hi)
+// overlaps reports whether the span holds a column from first to last.
+func (s span) overlaps(first, last int) bool {
+	return max(s.min, first) <= min(s.max, last)
 }

@@ -128,7 +128,7 @@ func (h *WrappedHash[K, T]) reports(a, b image[K]) bool {
 		return true
 	}
 
-	if h.images.index[image[K]{a.key, 0}] > h.images.index[image[K]{b.key, 0}] {
+	if h.images.keys[image[K]{a.key, 0}] > h.images.keys[image[K]{b.key, 0}] {
 		a, b = b, a
 	}
 
