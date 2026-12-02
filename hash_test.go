@@ -23,18 +23,23 @@ type index[K comparable, T geom.Number] interface {
 	Get(key K) (geom.Box[T], bool)
 	Len() int
 	All() iter.Seq2[K, geom.Box[T]]
+
 	QueryBox(box geom.Box[T]) []K
-	AppendQueryBox(dst []K, box geom.Box[T]) []K
 	QueryPoint(point geom.Point[T]) []K
-	AppendQueryPoint(dst []K, point geom.Point[T]) []K
 	QuerySegment(segment geom.Segment[T]) iter.Seq[K]
+	QueryRay(ray geom.Ray[T]) iter.Seq[K]
+	AppendQueryBox(dst []K, box geom.Box[T]) []K
+	AppendQueryPoint(dst []K, point geom.Point[T]) []K
 	AppendQuerySegment(dst []K, segment geom.Segment[T]) []K
+	AppendQueryRay(dst []K, ray geom.Ray[T]) []K
+
 	Pairs() []Pair[K]
 	AppendPairs(dst []Pair[K]) []Pair[K]
 }
 
 var (
 	_ index[int, float64] = (*Hash[int, float64])(nil)
+	_ index[int, float64] = (*WrappedHash[int, float64])(nil)
 )
 
 func TestNewHash(t *testing.T) {

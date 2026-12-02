@@ -41,6 +41,13 @@ func (r cellBox) area() int64 {
 	return (int64(r.max.X) - int64(r.min.X) + 1) * (int64(r.max.Y) - int64(r.min.Y) + 1)
 }
 
+// at returns the n-th cell of the box, row by row from its min.
+func (r cellBox) at(n int64) cell {
+	width := int64(r.max.X - r.min.X + 1)
+
+	return geom.Pt(r.min.X+int(n%width), r.min.Y+int(n/width))
+}
+
 // isLarge reports whether a key over the box is kept out of the cells: it is spread over more
 // than largeCells, or reaches a clamped outermost cell, where its true extent is unknown.
 func (r cellBox) isLarge() bool {

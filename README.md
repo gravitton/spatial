@@ -148,8 +148,12 @@ from it:
 world := geom.BoxFromSize(geom.Sz(1600.0, 900.0))
 index := spatial.NewWrappedHash[Entity](64.0, world)
 
-index.Set(ship, shapes[ship].Bounds()) // the box anywhere, wrapped into the world
-pairs = index.AppendPairs(pairs[:0])  // the ship at the right edge with a rock at the left one
+index.Set(ship, shapes[ship].Bounds())          // the box anywhere, wrapped into the world
+pairs = index.AppendPairs(pairs[:0])           // the ship at the right edge with a rock at the left one
+keys = index.AppendQueryBox(keys[:0], blast)   // what a blast reaches, across the edges too
+for key := range index.QuerySegment(sight) {   // a line of sight going on from the opposite edge
+	// ...
+}
 ```
 
 Full reference: [pkg.go.dev][link-go-dev-reference].

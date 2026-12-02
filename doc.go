@@ -8,8 +8,8 @@
 // [Hash] is a uniform spatial hash: an unbounded plane of square cells, for keys of about the
 // same size. Pick a cell about the size of a typical key; a key much larger than a cell costs every
 // query a test, and a cell much larger than the keys makes a query test many keys it does not
-// touch. [WrappedHash] is the same cells over a world whose opposite edges meet, answering the
-// pairs that touch across its edges. [Pair] is two keys whose boxes touch.
+// touch. [WrappedHash] is the same cells over a world whose opposite edges meet, answering every
+// query across its edges, a ray as far as one full wrap. [Pair] is two keys whose boxes touch.
 //
 // # Rules
 //
@@ -24,7 +24,9 @@
 // query or another change, and a hash must not change while a query of it is ranged.
 //
 // A box with a NaN coordinate is kept by Get and All and found by no query, as geom has NaN touch
-// nothing. A box reaching an infinity is found wherever geom says it touches.
+// nothing. A box reaching an infinity is found wherever geom says it touches. A [WrappedHash]
+// keeps neither, as no such box can be wrapped: its key touches nothing until it is set again, and
+// a query with such a coordinate finds nothing.
 //
 // # Panics
 //
