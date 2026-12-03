@@ -1,13 +1,17 @@
 package main
 
 import (
+	"fmt"
 	"slices"
 
 	geom "github.com/gravitton/geometry"
 	"github.com/gravitton/spatial"
 )
 
-const cellSize = 32.0
+const (
+	cellSize  = 32.0
+	yardScale = 2.25
+)
 
 var yard = geom.Bx(geom.Pt(0.0, 0.0), geom.Pt(192.0, 96.0))
 
@@ -37,8 +41,8 @@ func indexOf(boxes []geom.Box[float64], size float64) *spatial.Hash[int, float64
 	return index
 }
 
-func yardPanel(t theme, caption string, scale float64, meets func(geom.Box[float64]) bool) *panel {
-	p := newPanel(t, caption, scale, cellSize)
+func yardPanel(t theme, caption string, meets func(geom.Box[float64]) bool) *panel {
+	p := newPanel(t, caption, yardScale, cellSize)
 	p.shade(yard, meets)
 	p.lattice(yard)
 
@@ -53,5 +57,12 @@ func (p *panel) stored(keys []int) {
 		}
 
 		p.outline(box, style{stroke: p.theme.muted, width: 1.5})
+	}
+}
+
+func (p *panel) numbered(keys []int) {
+	p.stored(keys)
+	for n, key := range keys {
+		p.badge(entities[key].Center(), fmt.Sprint(n+1))
 	}
 }

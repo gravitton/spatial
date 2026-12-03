@@ -124,7 +124,7 @@ keys = index.AppendQueryPoint(keys[:0], cursor) // what is under the cursor
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/gravitton/spatial/refs/heads/main/docs/images/casts-dark.svg">
   <source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/gravitton/spatial/refs/heads/main/docs/images/casts-light.svg">
-  <img alt="The same boxes with a segment from a guard to a target: the cells it walks, shaded, and the three boxes QuerySegment yields, numbered in the order it yields them" src="https://raw.githubusercontent.com/gravitton/spatial/refs/heads/main/docs/images/casts-light.svg">
+  <img alt="The same boxes twice: a segment from a guard to a target, with the cells it walks shaded and the three boxes QuerySegment yields numbered in the order it yields them; and a ray from a turret out of the yard, with the cells it walks shaded and the four boxes QueryRay yields numbered the same way" src="https://raw.githubusercontent.com/gravitton/spatial/refs/heads/main/docs/images/casts-light.svg">
 </picture>
 </p>
 
@@ -137,6 +137,9 @@ for key := range index.QuerySegment(sight) { // line of sight, stopping at the f
 		break
 	}
 }
+
+turret, aim := geom.Pt(186.0, 90.0), geom.Vec(-3.0, -1.0)
+keys = index.AppendQueryRay(keys[:0], geom.Ry(turret, aim)) // what a shot may hit, in no order to rely on
 ```
 
 ### Wrapped worlds

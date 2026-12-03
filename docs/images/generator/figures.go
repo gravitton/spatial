@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"math"
+	"slices"
 
 	geom "github.com/gravitton/geometry"
 )
@@ -18,13 +19,13 @@ func queries(t theme) []*panel {
 	camera := geom.BoxFromMin(geom.Pt(44.0, 18.0), geom.Sz(68.0, 50.0))
 	cursor := geom.Pt(92.0, 60.0)
 
-	inBox := yardPanel(t, "QueryBox(camera)", 2.25, camera.IntersectsBox)
+	inBox := yardPanel(t, "QueryBox(camera)", camera.IntersectsBox)
 	boxKeys := index.QueryBox(camera)
 	inBox.stored(boxKeys)
 	inBox.outline(camera, style{stroke: t.cool, width: 2.5, dashed: true})
 	inBox.note = fmt.Sprintf("%d keys", len(boxKeys))
 
-	atPoint := yardPanel(t, "QueryPoint(cursor)", 2.25, func(box geom.Box[float64]) bool {
+	atPoint := yardPanel(t, "QueryPoint(cursor)", func(box geom.Box[float64]) bool {
 		return box.Contains(cursor)
 	})
 	pointKeys := index.QueryPoint(cursor)
@@ -37,26 +38,30 @@ func queries(t theme) []*panel {
 
 func casts(t theme) []*panel {
 	index := indexOf(entities, cellSize)
+
 	guard, target := geom.Pt(4.0, 90.0), geom.Pt(188.0, 40.0)
 	sight := geom.Seg(guard, target)
+	segment := yardPanel(t, "QuerySegment(sight)", sight.IntersectsBox)
+	segment.numbered(slices.Collect(index.QuerySegment(sight)))
+	segment.segment(sight, t.cool, false)
+	segment.dot(guard, t.cool)
+	segment.dot(target, t.cool)
+	segment.label(guard.AddXY(10, -8), "guard", t.cool)
+	segment.label(target.AddXY(-12, -8), "target", t.cool)
+	segment.note = "a line of sight, read until the first wall"
 
-	p := yardPanel(t, "QuerySegment(sight)", 4, sight.IntersectsBox)
-	var order []int
-	for key := range index.QuerySegment(sight) {
-		order = append(order, key)
-	}
-	p.stored(order)
-	p.segment(sight, t.cool, false)
-	p.dot(guard, t.cool)
-	p.dot(target, t.cool)
-	p.label(guard.AddXY(10, -8), "guard", t.cool)
-	p.label(target.AddXY(-12, -8), "target", t.cool)
-	for n, key := range order {
-		p.badge(entities[key].Center(), fmt.Sprint(n+1))
-	}
-	p.note = "keys in the order QuerySegment yields them; a loop that breaks reads only the first"
+	turret, aim := geom.Pt(186.0, 90.0), geom.Vec(-3.0, -1.0)
+	shot := geom.Ry(turret, aim)
+	inside, _ := shot.ClipBox(yard)
+	ray := yardPanel(t, "QueryRay(shot)", shot.IntersectsBox)
+	ray.numbered(slices.Collect(index.QueryRay(shot)))
+	ray.segment(inside, t.cool, false)
+	ray.arrow(ray.pixel(inside.End), ray.pixel(inside.End.Add(aim.Normalize().Multiply(18))), style{stroke: t.cool, width: 2, dashed: true})
+	ray.dot(turret, t.cool)
+	ray.label(turret.AddXY(-12, 8), "turret", t.cool)
+	ray.note = "a shot with no end, walked from the turret"
 
-	return []*panel{p}
+	return []*panel{segment, ray}
 }
 
 func overlapOf(a, b geom.Box[float64]) geom.Box[float64] {
