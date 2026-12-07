@@ -161,6 +161,10 @@ for key := range index.QuerySegment(sight) {   // a line of sight going on from 
 
 Full reference: [pkg.go.dev][link-go-dev-reference].
 
+## Resources
+
+- [A spatial hash for broad-phase collision in Go][link-post-spatial-hash]
+
 ## Credits
 
 - [Tomáš Novotný](https://github.com/tomas-novotny)
@@ -185,4 +189,5 @@ The MIT License (MIT). Please see [License File][link-licence] for more informat
 [link-workflow]:            https://github.com/gravitton/spatial/actions
 [link-go-dev-reference]:    https://pkg.go.dev/github.com/gravitton/spatial
 [link-coverage]:            https://coveralls.io/github/gravitton/spatial
+[link-post-spatial-hash]:   https://gravitton.github.io/blog/posts/spatial-hash/
 [link-geometry]:            https://github.com/gravitton/geometry
