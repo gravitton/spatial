@@ -26,7 +26,7 @@ type Hash[K comparable, T geom.Number] struct {
 // NewHash returns an empty hash with square cells of the given size. It panics for a cell size
 // that is not positive and finite.
 func NewHash[K comparable, T geom.Number](cellSize T) *Hash[K, T] {
-	if !(cellSize > 0) || !geom.IsFinite(cellSize) {
+	if cellSize <= 0 || !geom.IsFinite(cellSize) {
 		panic(fmt.Errorf("%w %v: must be positive and finite", ErrInvalidCellSize, cellSize))
 	}
 

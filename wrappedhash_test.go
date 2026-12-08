@@ -672,7 +672,7 @@ func assertUnwrapped[T geom.Number](t *testing.T, cellSize T) {
 	for range 600 {
 		key := rng.IntN(300)
 		box := castBox[T](randomBox(rng, float64(cellSize)))
-		if inside := box.Canonical(); !(inside.Min.X > world.Min.X && inside.Min.Y > world.Min.Y && inside.Max.X < world.Max.X && inside.Max.Y < world.Max.Y) {
+		if inside := box.Canonical(); inside.Min.X <= world.Min.X || inside.Min.Y <= world.Min.Y || inside.Max.X >= world.Max.X || inside.Max.Y >= world.Max.Y {
 			continue
 		}
 

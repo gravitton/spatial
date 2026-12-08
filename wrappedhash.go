@@ -25,7 +25,7 @@ type WrappedHash[K comparable, T geom.Number] struct {
 // finite extent on each axis.
 func NewWrappedHash[K comparable, T geom.Number](cellSize T, world geom.Box[T]) *WrappedHash[K, T] {
 	world = world.Canonical()
-	if !(world.Width() > 0) || !(world.Height() > 0) || !isFinite(world) {
+	if world.Width() <= 0 || world.Height() <= 0 || !isFinite(world) {
 		panic(fmt.Errorf("%w %v: must have a positive and finite extent on each axis", ErrInvalidWorld, world))
 	}
 
