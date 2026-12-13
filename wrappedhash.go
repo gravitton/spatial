@@ -281,19 +281,16 @@ func (h *WrappedHash[K, T]) meetsFirst(r region[T], copies cellBox, n int64, met
 // reach, with one more on each side for the tolerance.
 func (h *WrappedHash[K, T]) copiesAround(bounds geom.Box[T]) cellBox {
 	size := h.world.Size().Float()
-	from := bounds.Min.Float().Subtract(h.world.Min.Float())
-	to := bounds.Max.Float().Subtract(h.world.Min.Float())
+	from := bounds.Min.Float().Subtract(h.world.Min.Float()).Point()
+	to := bounds.Max.Float().Subtract(h.world.Min.Float()).Point()
 
-	return cellBox{
-		geom.Pt(axisIndex(from.X, size.Width)-1, axisIndex(from.Y, size.Height)-1),
-		geom.Pt(axisIndex(to.X, size.Width)+1, axisIndex(to.Y, size.Height)+1),
-	}
+	return cellBox{cellAt(from, size), cellAt(to, size)}.outset(1)
 }
 
 // offsetFrom returns the vector that moves a region back into the world from the copy of it at the
 // cell, counted in whole extents of the world.
 func (h *WrappedHash[K, T]) offsetFrom(at cell) geom.Vector[T] {
-	return geom.Vector[T]{X: -T(at.X) * h.world.Width(), Y: -T(at.Y) * h.world.Height()}
+	return geom.Vector[T]{X: -T(at.column) * h.world.Width(), Y: -T(at.row) * h.world.Height()}
 }
 
 // fullWrap returns the finite ray cut where it has crossed one whole extent of the world on the

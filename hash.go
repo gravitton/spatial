@@ -117,11 +117,9 @@ func (h *Hash[K, T]) place(i int, box geom.Box[T], cells cellBox, large bool) {
 	}
 
 	h.occupied = h.occupied.union(cells)
-	for y := cells.min.Y; y <= cells.max.Y; y++ {
-		for x := cells.min.X; x <= cells.max.X; x++ {
-			b := h.bucketFor(geom.Pt(x, y))
-			b.slots = append(b.slots, i)
-		}
+	for at := range cells.all() {
+		b := h.bucketFor(at)
+		b.slots = append(b.slots, i)
 	}
 }
 
@@ -151,14 +149,12 @@ func (h *Hash[K, T]) unplace(i int) {
 		return
 	}
 
-	for y := s.cells.min.Y; y <= s.cells.max.Y; y++ {
-		for x := s.cells.min.X; x <= s.cells.max.X; x++ {
-			n := h.cells[geom.Pt(x, y)]
-			b := &h.buckets[n]
-			b.slots = b.slots.without(i)
-			if len(b.slots) == 0 {
-				h.drop(n)
-			}
+	for at := range s.cells.all() {
+		n := h.cells[at]
+		b := &h.buckets[n]
+		b.slots = b.slots.without(i)
+		if len(b.slots) == 0 {
+			h.drop(n)
 		}
 	}
 }
@@ -187,10 +183,8 @@ func (h *Hash[K, T]) renumber(from, to int) {
 		return
 	}
 
-	for y := s.cells.min.Y; y <= s.cells.max.Y; y++ {
-		for x := s.cells.min.X; x <= s.cells.max.X; x++ {
-			h.buckets[h.cells[geom.Pt(x, y)]].slots.replace(from, to)
-		}
+	for at := range s.cells.all() {
+		h.buckets[h.cells[at]].slots.replace(from, to)
 	}
 }
 
@@ -214,19 +208,15 @@ func (h *Hash[K, T]) cellsAround(box geom.Box[T]) cellBox {
 	box = box.Canonical()
 
 	if geom.IsInteger[T]() {
-		return cellBox{
-			geom.Pt(axisIndex(box.Min.X, h.cellSize), axisIndex(box.Min.Y, h.cellSize)),
-			geom.Pt(axisIndex(box.Max.X, h.cellSize), axisIndex(box.Max.Y, h.cellSize)),
-		}
+		size := geom.SzU(h.cellSize)
+
+		return cellBox{cellAt(box.Min, size), cellAt(box.Max, size)}
 	}
 
-	a, b, size := box.Min.Float(), box.Max.Float(), float64(h.cellSize)
+	a, b, size := box.Min.Float(), box.Max.Float(), geom.SzU(float64(h.cellSize))
 	margin := tolerance[T](magnitudeOf(a, b))
 
-	return cellBox{
-		geom.Pt(axisIndex(a.X-margin, size), axisIndex(a.Y-margin, size)),
-		geom.Pt(axisIndex(b.X+margin, size), axisIndex(b.Y+margin, size)),
-	}
+	return cellBox{cellAt(a.AddXY(-margin, -margin), size), cellAt(b.AddXY(margin, margin), size)}
 }
 
 // Get returns the box stored with the key, and false where the key is not stored.
@@ -361,11 +351,9 @@ func (h *Hash[K, T]) eachInCells(box geom.Box[T], visit func(i int)) {
 	}
 
 	if cells.area() <= int64(len(h.buckets)) {
-		for y := cells.min.Y; y <= cells.max.Y; y++ {
-			for x := cells.min.X; x <= cells.max.X; x++ {
-				at := geom.Pt(x, y)
-				h.eachInCell(at, h.slotsIn(at), cells, box, visit)
-			}
+		for at := range cells.all() {
+
+			h.eachInCell(at, h.slotsIn(at), cells, box, visit)
 		}
 
 		return
@@ -479,4 +467,169 @@ func (h *Hash[K, T]) slotsIn(c cell) slotList {
 type bucket struct {
 	cell  cell
 	slots slotList
+}
+
+// slot is one stored key: its box, the cells it is spread over, and whether it is large instead,
+// kept in the one list every query scans.
+type slot[K comparable, T geom.Number] struct {
+	key   K
+	box   geom.Box[T]
+	cells cellBox
+	large bool
+}
+
+// firstIn returns the first cell of the box the slot's cells and the given ones share, the one
+// cell a key spread over several is reported in.
+func (s *slot[K, T]) firstIn(cells cellBox) cell {
+	return cell{max(s.cells.min.column, cells.min.column), max(s.cells.min.row, cells.min.row)}
+}
+
+// slotList is the slots of the keys in one cell, or of the large keys, in no order.
+type slotList []int
+
+// without returns the list with the slot removed, the last one moved into its place.
+func (l slotList) without(i int) slotList {
+	last := len(l) - 1
+	l[slices.Index(l, i)] = l[last]
+
+	return l[:last]
+}
+
+// replace points the list from one slot to another.
+func (l slotList) replace(from, to int) {
+	l[slices.Index(l, from)] = to
+}
+
+// cell is a cell by its column and row.
+type cell struct {
+	column, row int
+}
+
+// cellBox is the cells from min to max inclusive; one with min past max on an axis is empty.
+type cellBox struct {
+	min, max cell
+}
+
+const (
+	// maxCell is the largest index of a cell on either axis. A coordinate beyond the cells it
+	// reaches is clamped into the outermost one, so an index never overflows.
+	maxCell = 1 << 30
+	// largeCells is the most cells a key is spread over; a key over more is kept in one list every
+	// query scans.
+	largeCells = 256
+)
+
+// noCells is the empty box of cells, the identity of union.
+var noCells = cellBox{cell{1, 1}, cell{0, 0}}
+
+// isEmpty reports whether the box holds no cell.
+func (r cellBox) isEmpty() bool {
+	return r.min.column > r.max.column || r.min.row > r.max.row
+}
+
+// contains reports whether the cell is in the box.
+func (r cellBox) contains(c cell) bool {
+	return r.min.column <= c.column && c.column <= r.max.column && r.min.row <= c.row && c.row <= r.max.row
+}
+
+// area returns the number of cells in a box that is not empty.
+func (r cellBox) area() int64 {
+	return (int64(r.max.column) - int64(r.min.column) + 1) * (int64(r.max.row) - int64(r.min.row) + 1)
+}
+
+// at returns the n-th cell of the box, row by row from its min.
+func (r cellBox) at(n int64) cell {
+	width := int64(r.max.column - r.min.column + 1)
+
+	return cell{r.min.column + int(n%width), r.min.row + int(n/width)}
+}
+
+// all returns an iterator over the cells of the box, row by row from its min. It ignores what
+// yield returns, since no caller stops early and a stop would be a branch no test reaches; a loop
+// that breaks makes the runtime panic, and must restore the check.
+func (r cellBox) all() iter.Seq[cell] {
+	return func(yield func(cell) bool) {
+		for row := r.min.row; row <= r.max.row; row++ {
+			for column := r.min.column; column <= r.max.column; column++ {
+				yield(cell{column, row})
+			}
+		}
+	}
+}
+
+// bounds returns the region the cells cover, for cells of the size.
+func (r cellBox) bounds(size float64) geom.Box[float64] {
+	return geom.Box[float64]{
+		Min: geom.Pt(float64(r.min.column)*size, float64(r.min.row)*size),
+		Max: geom.Pt(float64(r.max.column+1)*size, float64(r.max.row+1)*size),
+	}
+}
+
+// isLarge reports whether a key over the box is kept out of the cells: it is spread over more
+// than largeCells, or reaches a clamped outermost cell, where its true extent is unknown.
+func (r cellBox) isLarge() bool {
+	return r.area() > largeCells || r.min.column == -maxCell || r.min.row == -maxCell || r.max.column == maxCell || r.max.row == maxCell
+}
+
+// outset returns the cells with n more on each side.
+func (r cellBox) outset(n int) cellBox {
+	return cellBox{cell{r.min.column - n, r.min.row - n}, cell{r.max.column + n, r.max.row + n}}
+}
+
+// clip returns the cells in both boxes, and false where there are none.
+func (r cellBox) clip(other cellBox) (cellBox, bool) {
+	common := cellBox{
+		cell{max(r.min.column, other.min.column), max(r.min.row, other.min.row)},
+		cell{min(r.max.column, other.max.column), min(r.max.row, other.max.row)},
+	}
+
+	return common, !common.isEmpty()
+}
+
+// union returns the smallest box holding both.
+func (r cellBox) union(other cellBox) cellBox {
+	if r.isEmpty() {
+		return other
+	}
+
+	return cellBox{
+		cell{min(r.min.column, other.min.column), min(r.min.row, other.min.row)},
+		cell{max(r.max.column, other.max.column), max(r.max.row, other.max.row)},
+	}
+}
+
+// cellAt returns the cell the point is in, on a lattice of cells of the size from the origin,
+// clamped to the cells there are.
+func cellAt[N geom.Number](point geom.Point[N], size geom.Size[N]) cell {
+	return cell{axisIndex(point.X, size.Width), axisIndex(point.Y, size.Height)}
+}
+
+// axisIndex returns the index on one axis, column or row, of the cell a coordinate is in, clamped
+// to the cells there are. An integer coordinate is divided exactly, where a float64 division could
+// round one on a border into the cell beside it.
+func axisIndex[N geom.Number](v, size N) int {
+	return int(max(-maxCell, min(maxCell, float64(geom.FloorDiv(v, size)))))
+}
+
+// tolerance returns the margin a box is grown by before its cells are taken: four times the
+// boundary tolerance geom compares at the magnitude, so a touch geom admits across a cell border
+// is never lost to rounding. It is zero for an integer T, which geom compares exactly.
+func tolerance[T geom.Number](magnitude float64) float64 {
+	return float64(4 * geom.EpsilonAt[T](magnitude))
+}
+
+// isFinite reports whether no coordinate of the box is NaN or infinite.
+func isFinite[T geom.Number](box geom.Box[T]) bool {
+	return box.Min.IsFinite() && box.Max.IsFinite()
+}
+
+// magnitudeOf returns the largest absolute coordinate of the points, the magnitude geom takes its
+// tolerance from.
+func magnitudeOf(points ...geom.Point[float64]) float64 {
+	magnitude := 0.0
+	for _, point := range points {
+		magnitude = max(magnitude, math.Abs(point.X), math.Abs(point.Y))
+	}
+
+	return magnitude
 }

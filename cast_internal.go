@@ -31,8 +31,8 @@ func newCast[T geom.Number](ray geom.Ray[float64], reach, magnitude, size float6
 		return cast{}, false
 	}
 
-	low := occupied.min.Float().Multiply(size)
-	high := occupied.max.AddXY(1, 1).Float().Multiply(size)
+	bounds := occupied.bounds(size)
+	low, high := bounds.Min, bounds.Max
 
 	magnitude = max(magnitude, magnitudeOf(low, high))
 
@@ -41,7 +41,7 @@ func newCast[T geom.Number](ray geom.Ray[float64], reach, magnitude, size float6
 		to:      reach,
 		margin:  max(tolerance[T](magnitude), tolerance[float64](magnitude)),
 		size:    size,
-		columns: span{occupied.min.X, occupied.max.X},
+		columns: span{occupied.min.column, occupied.max.column},
 	}
 
 	if ray.Vector == (geom.Vector[float64]{}) {
@@ -53,8 +53,8 @@ func newCast[T geom.Number](ray geom.Ray[float64], reach, magnitude, size float6
 	}
 
 	minY, maxY := along(ray.Origin.Y, ray.Vector.Y, c.from, c.to)
-	minRow := geom.Clamp(axisIndex(minY-c.margin, size), occupied.min.Y, occupied.max.Y)
-	maxRow := geom.Clamp(axisIndex(maxY+c.margin, size), occupied.min.Y, occupied.max.Y)
+	minRow := geom.Clamp(axisIndex(minY-c.margin, size), occupied.min.row, occupied.max.row)
+	maxRow := geom.Clamp(axisIndex(maxY+c.margin, size), occupied.min.row, occupied.max.row)
 
 	c.first, c.last, c.step = minRow, maxRow, 1
 	if ray.Vector.Y < 0 {
@@ -124,7 +124,7 @@ func (c *cast) edge(index int) float64 {
 func (c *cast) cells(y int, columns span, visit func(cell) bool) bool {
 	if c.ray.Vector.X < 0 {
 		for x := columns.max; x >= columns.min; x-- {
-			if !visit(geom.Pt(x, y)) {
+			if !visit(cell{x, y}) {
 				return false
 			}
 		}
@@ -133,7 +133,7 @@ func (c *cast) cells(y int, columns span, visit func(cell) bool) bool {
 	}
 
 	for x := columns.min; x <= columns.max; x++ {
-		if !visit(geom.Pt(x, y)) {
+		if !visit(cell{x, y}) {
 			return false
 		}
 	}
@@ -145,16 +145,16 @@ func (c *cast) cells(y int, columns span, visit func(cell) bool) bool {
 // passes none of them in the previous row's columns, and the cell is the first of them in the
 // columns of its own row.
 func (c *cast) enters(cells cellBox, at cell, columns, previous span) bool {
-	previousRow := at.Y - c.step
-	if cells.min.Y <= previousRow && previousRow <= cells.max.Y && previous.overlaps(cells.min.X, cells.max.X) {
+	previousRow := at.row - c.step
+	if cells.min.row <= previousRow && previousRow <= cells.max.row && previous.overlaps(cells.min.column, cells.max.column) {
 		return false
 	}
 
 	if c.ray.Vector.X < 0 {
-		return at.X == min(columns.max, cells.max.X)
+		return at.column == min(columns.max, cells.max.column)
 	}
 
-	return at.X == max(columns.min, cells.min.X)
+	return at.column == max(columns.min, cells.min.column)
 }
 
 // span is the columns from min to max inclusive; one with min past max is empty.
