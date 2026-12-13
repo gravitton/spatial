@@ -560,8 +560,8 @@ func (r cellBox) all() iter.Seq[cell] {
 // bounds returns the region the cells cover, for cells of the size.
 func (r cellBox) bounds(size float64) geom.Box[float64] {
 	return geom.Box[float64]{
-		Min: geom.Pt(float64(r.min.column)*size, float64(r.min.row)*size),
-		Max: geom.Pt(float64(r.max.column+1)*size, float64(r.max.row+1)*size),
+		Min: geom.Pt(float64(float64(r.min.column)*size), float64(float64(r.min.row)*size)),
+		Max: geom.Pt(float64(float64(r.max.column+1)*size), float64(float64(r.max.row+1)*size)),
 	}
 }
 
