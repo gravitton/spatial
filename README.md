@@ -163,7 +163,7 @@ Full reference: [pkg.go.dev][link-go-dev-reference].
 
 ## Resources
 
-- [A spatial hash for broad-phase collision in Go][link-post-spatial-hash]
+- [Spatial hash in Go][link-post-spatial-hash]
 
 ## Credits
 
