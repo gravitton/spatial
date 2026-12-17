@@ -236,6 +236,20 @@ func TestHash_Clear(t *testing.T) {
 		assert.Empty(t, h.QueryPoint(geom.Pt(2, 2)))
 		assert.Empty(t, slices.Collect(h.QueryRay(geom.Ry(geom.Pt(0, 0), geom.Vec(1, 1)))))
 	})
+	t.Run("leaves nothing of the changes before it", func(t *testing.T) {
+		cleared, _ := replayedHashes()
+		cleared.Clear()
+		fresh := NewHash[int](4.0)
+		rng := rand.New(rand.NewPCG(9, 10))
+		for key := range 200 {
+			box := randomBox(rng, 4.0)
+			cleared.Set(key, box)
+			fresh.Set(key, box)
+		}
+
+		assert.Equal(t, cleared.Pairs(), fresh.Pairs())
+		assert.Equal(t, cleared.QueryBox(geom.Bx(geom.Pt(-1e6, -1e6), geom.Pt(1e6, 1e6))), fresh.QueryBox(geom.Bx(geom.Pt(-1e6, -1e6), geom.Pt(1e6, 1e6))))
+	})
 	t.Run("stores keys again", func(t *testing.T) {
 		h := NewHash[int](10)
 		h.Set(1, geom.Bx(geom.Pt(1, 1), geom.Pt(4, 4)))

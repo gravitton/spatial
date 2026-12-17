@@ -20,6 +20,12 @@
 // Every query reports a key at most once, and every pair once in either order. Results come in
 // no particular order, but in the same one on every run for the same changes made to a hash.
 //
+// A hash indexes boxes its caller keeps, so it holds nothing a snapshot of a simulation needs.
+// Clear leaves nothing of the changes made before it: a hash cleared and set from the same boxes
+// gives the same results in the same order, so one rebuilt every tick replays from a restore as
+// it is. One changed across ticks and set again after a restore may give its results in another
+// order than on the run captured.
+//
 // A query never changes the index, so any number may run at once. A change must not run beside a
 // query or another change, and a hash must not change while a query of it is ranged.
 //

@@ -133,13 +133,33 @@ func TestWrappedHash_Delete(t *testing.T) {
 }
 
 func TestWrappedHash_Clear(t *testing.T) {
-	h := NewWrappedHash[int](10, geom.BoxFromSize(geom.Sz(100, 60)))
-	h.Set(1, geom.Bx(geom.Pt(95, 10), geom.Pt(105, 20)))
-	h.Set(2, geom.Bx(geom.Pt(2, 12), geom.Pt(6, 16)))
-	h.Clear()
-	h.Set(3, geom.Bx(geom.Pt(1, 12), geom.Pt(3, 16)))
+	t.Run("removes every key", func(t *testing.T) {
+		h := NewWrappedHash[int](10, geom.BoxFromSize(geom.Sz(100, 60)))
+		h.Set(1, geom.Bx(geom.Pt(95, 10), geom.Pt(105, 20)))
+		h.Set(2, geom.Bx(geom.Pt(2, 12), geom.Pt(6, 16)))
+		h.Clear()
+		h.Set(3, geom.Bx(geom.Pt(1, 12), geom.Pt(3, 16)))
 
-	assert.Empty(t, h.Pairs())
+		assert.Empty(t, h.Pairs())
+	})
+	t.Run("leaves nothing of the changes before it", func(t *testing.T) {
+		world := geom.BoxFromSize(geom.Sz(100.0, 60))
+		cleared, fresh := NewWrappedHash[int](10.0, world), NewWrappedHash[int](10.0, world)
+		rng := rand.New(rand.NewPCG(11, 12))
+		for range 300 {
+			cleared.Set(rng.IntN(50), randomBox(rng, 10.0))
+			cleared.Delete(rng.IntN(50))
+		}
+		cleared.Clear()
+		for key := range 100 {
+			box := randomBox(rng, 10.0)
+			cleared.Set(key, box)
+			fresh.Set(key, box)
+		}
+
+		assert.Equal(t, cleared.Pairs(), fresh.Pairs())
+		assert.Equal(t, cleared.QueryBox(world), fresh.QueryBox(world))
+	})
 }
 
 func TestWrappedHash_Get(t *testing.T) {
