@@ -25,7 +25,7 @@ Generic broad-phase spatial indexes: spatial hashes, flat or wrapped, with box, 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/gravitton/spatial/refs/heads/main/docs/images/hero-dark.svg">
   <source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/gravitton/spatial/refs/heads/main/docs/images/hero-light.svg">
-  <img alt="The map over the cells of a spatial hash: the keys QueryBox returns for the scout's view of radius 6, the keys QuerySegment returns for the line to the goal, and the pairs of keys that touch" src="https://raw.githubusercontent.com/gravitton/spatial/refs/heads/main/docs/images/hero-light.svg">
+  <img alt="620 bodies over the cells of a spatial hash, a cell stronger the more bodies it holds, and a box with the 59 keys QueryBox returns for it, over the cells it reads" src="https://raw.githubusercontent.com/gravitton/spatial/refs/heads/main/docs/images/hero-light.svg">
 </picture>
 <br>
 <sub>Every picture in this README is drawn from what the package returns for the call beside it.</sub>

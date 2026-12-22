@@ -1,160 +1,85 @@
 package main
 
 import (
-	"cmp"
 	"fmt"
-	"slices"
+	"math/rand/v2"
 
 	geom "github.com/gravitton/geometry"
 	"github.com/gravitton/spatial"
 )
 
 const (
-	heroScale  = 19.0
-	heroCell   = 3.0
-	heroRadius = 6.0
+	heroCell   = 58.5
+	heroCrowd  = 620
+	heroRadius = 2.0
+	heroReach  = 480.0
 )
 
-var heroMap = []string{
-	"...............",
-	"..#.....#......",
-	"..#.....#....G.",
-	"..#..~~.#......",
-	"....S~~........",
-	"..#..~~...##...",
-	"..#.......#....",
-	"..........#....",
-	"...............",
-}
-
-type body struct {
-	box  geom.Box[float64]
-	kind byte
-}
-
 func hero(t theme) []*panel {
-	bodies := heroBodies()
+	mass, crowd := geom.Pt(322.0, 146.0), geom.Pt(726.0, 94.0)
+	view := geom.Bx(geom.Pt(676.0, 38.0), geom.Pt(840.0, 170.0))
+	bodies := swarm(mass, crowd)
 	index := spatial.NewHash[int](heroCell)
-	for key, b := range bodies {
-		index.Set(key, b.box)
+	for key, body := range bodies {
+		index.Set(key, body.Bounds())
 	}
-	area := geom.Bx(geom.Pt(0.0, 0.0), geom.Pt(float64(len(heroMap[0])), float64(len(heroMap))))
-	scout, goal := heroCenter(bodies, 'S'), heroCenter(bodies, 'G')
 
-	view := geom.Bx(scout.AddXY(-heroRadius, -heroRadius), scout.AddXY(heroRadius, heroRadius))
-	inView := heroPanel(t, "QueryBox(view)", area, view.IntersectsBox)
-	viewKeys := index.QueryBox(view)
-	inView.bodies(bodies, viewKeys)
-	inView.outline(overlapOf(view, area), style{stroke: t.cool, width: 2.5, dashed: true})
-	inView.note = fmt.Sprintf("%d keys", len(viewKeys))
-
-	sight := geom.Seg(scout, goal)
-	onSight := heroPanel(t, "QuerySegment(sight)", area, sight.IntersectsBox)
-	sightKeys := slices.Collect(index.QuerySegment(sight))
-	onSight.bodies(bodies, sightKeys)
-	onSight.segment(sight, t.cool, false)
-	onSight.note = fmt.Sprintf("%d keys, the scout's own among them", len(sightKeys))
-
-	pairs := index.Pairs()
-	slices.SortFunc(pairs, func(a, b spatial.Pair[int]) int {
-		return cmp.Or(cmp.Compare(a.A, b.A), cmp.Compare(a.B, b.B))
-	})
-	var paired []int
-	for _, pair := range pairs {
-		paired = append(paired, pair.A, pair.B)
+	p := newPanel(t, "index.QueryBox(view)", 1, heroCell)
+	p.clip(heroArea())
+	for _, cell := range p.cells(heroArea()) {
+		fill, opacity := t.accent, 0.03+float64(0.012*float64(len(index.QueryBox(cell))))
+		if view.IntersectsBox(cell) {
+			fill, opacity = t.cool, 0.18
+		}
+		p.outline(cell.Shrink(1.5), style{fill: fill, opacity: opacity})
 	}
-	touching := heroPanel(t, "Pairs()", area, nil)
-	touching.bodies(bodies, paired)
-	for _, pair := range pairs {
-		touching.outline(overlapOf(bodies[pair.A].box, bodies[pair.B].box), style{stroke: t.leaf, width: 4})
-	}
-	touching.note = fmt.Sprintf("%d pairs", len(pairs))
 
-	return []*panel{inView, onSight, touching}
+	returned := map[int]bool{}
+	for _, key := range index.QueryBox(view) {
+		returned[key] = true
+	}
+	for key, body := range bodies {
+		if returned[key] {
+			p.circle(body.Center, 3.6, style{fill: t.cool})
+			continue
+		}
+		strength := fade(body.Center.DistanceTo(mass), heroReach)
+		p.circle(body.Center, hundredths(1.6+float64(1.6*strength)), style{fill: t.accent, opacity: 0.3 + float64(0.7*strength)})
+	}
+	p.outline(view, style{stroke: t.cool, width: 3})
+	p.circle(mass, 18, style{fill: t.page})
+	p.polygon(geom.RegularPolygonWithOrientation(mass, geom.SzU(14.0), 6, geom.OrientationPointyTop).Polygon().Points, style{fill: t.ink})
+	p.note = fmt.Sprintf("%d keys of %d", len(returned), len(bodies))
+
+	return []*panel{p}
 }
 
-func heroBodies() []body {
-	var bodies []body
-	used := map[geom.Point[int]]bool{}
-	for column := range len(heroMap[0]) {
-		for row := 0; row < len(heroMap); row++ {
-			end := row
-			for end < len(heroMap) && heroMap[end][column] == '#' {
-				end++
-			}
-			if end-row > 1 {
-				bodies = append(bodies, body{box: heroTiles(column, row, column+1, end), kind: '#'})
-				for r := row; r < end; r++ {
-					used[geom.Pt(column, r)] = true
-				}
-			}
-			row = max(row, end)
+func swarm(mass, crowd point) []geom.Circle[float64] {
+	random := rand.New(rand.NewPCG(4, 1))
+	near := func(at, center point, spread float64) float64 {
+		reach := at.DistanceTo(center) / spread
+
+		return 1 / (1 + float64(reach*reach*reach))
+	}
+
+	var bodies []geom.Circle[float64]
+	for len(bodies) < heroCrowd {
+		body := geom.Circ(geom.Pt(random.Float64()*heroWidth, random.Float64()*heroDepth), heroRadius)
+		chance := max(near(body.Center, mass, 130), 0.6*near(body.Center, crowd, 65), 0.05)
+		if random.Float64() < chance && !crowded(bodies, body) {
+			bodies = append(bodies, body)
 		}
 	}
 
-	rough := geom.Box[float64]{}
-	for row, line := range heroMap {
-		for column, tile := range []byte(line) {
-			switch tile {
-			case '#':
-				if !used[geom.Pt(column, row)] {
-					bodies = append(bodies, body{box: heroTiles(column, row, column+1, row+1), kind: '#'})
-				}
-			case '~':
-				tileBox := heroTiles(column, row, column+1, row+1)
-				if rough.IsZero() {
-					rough = tileBox
-					continue
-				}
-				rough = rough.Union(tileBox)
-			case 'S', 'G':
-				bodies = append(bodies, body{box: heroTiles(column, row, column+1, row+1), kind: tile})
-			}
+	return bodies
+}
+
+func crowded(bodies []geom.Circle[float64], body geom.Circle[float64]) bool {
+	for _, other := range bodies {
+		if other.DistanceToCircle(body) < heroRadius*2 {
+			return true
 		}
 	}
 
-	return append(bodies, body{box: rough, kind: '~'})
-}
-
-func heroTiles(left, top, right, bottom int) geom.Box[float64] {
-	return geom.Bx(geom.Pt(float64(left), float64(top)), geom.Pt(float64(right), float64(bottom)))
-}
-
-func heroCenter(bodies []body, kind byte) point {
-	for _, b := range bodies {
-		if b.kind == kind {
-			return b.box.Center()
-		}
-	}
-
-	panic(fmt.Sprintf("diagrams: no %q on the hero map", kind))
-}
-
-func heroPanel(t theme, caption string, area geom.Box[float64], meets func(geom.Box[float64]) bool) *panel {
-	p := newPanel(t, caption, heroScale, heroCell)
-	p.shade(area, meets)
-	p.lattice(area)
-
-	return p
-}
-
-func (p *panel) bodies(bodies []body, keys []int) {
-	for key, b := range bodies {
-		returned := slices.Contains(keys, key)
-		switch b.kind {
-		case '#':
-			p.outline(b.box, style{fill: p.theme.wall})
-		case '~':
-			p.outline(b.box, style{fill: p.theme.leafSoft})
-		case 'S':
-			p.dot(b.box.Center(), p.theme.accent)
-		case 'G':
-			p.dot(b.box.Center(), p.theme.cool)
-		default:
-			panic(fmt.Sprintf("diagrams: unknown tile %q", b.kind))
-		}
-		if returned {
-			p.outline(b.box, style{stroke: p.theme.accent, width: 2.5})
-		}
-	}
+	return false
 }

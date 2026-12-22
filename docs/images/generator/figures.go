@@ -2,7 +2,6 @@ package main
 
 import (
 	"fmt"
-	"math"
 	"slices"
 
 	geom "github.com/gravitton/geometry"
@@ -62,11 +61,4 @@ func casts(t theme) []*panel {
 	ray.note = "a shot with no end, walked from the turret"
 
 	return []*panel{segment, ray}
-}
-
-func overlapOf(a, b geom.Box[float64]) geom.Box[float64] {
-	return geom.Bx(
-		geom.Pt(math.Max(a.Min.X, b.Min.X), math.Max(a.Min.Y, b.Min.Y)),
-		geom.Pt(math.Min(a.Max.X, b.Max.X), math.Min(a.Max.Y, b.Max.Y)),
-	)
 }
