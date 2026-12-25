@@ -14,7 +14,7 @@ opens with a **Breaking** group. Renames land as a rename; no deprecated alias i
 ## [Unreleased](https://github.com/gravitton/spatial/compare/v0.2.0...main)
 
 ### Changed
-- Require `geometry` v1.27.0
+- Require `geometry` v1.28.0
 
 ## [v0.2.0](https://github.com/gravitton/spatial/compare/v0.1.3...v0.2.0) (2026-12-02)
 
